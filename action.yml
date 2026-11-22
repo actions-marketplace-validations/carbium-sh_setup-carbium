@@ -1,0 +1,33 @@
+name: Setup Carbium
+description: Install the carbium command line for Carbium's Solana services and add it to PATH
+author: Carbium
+branding:
+  icon: terminal
+  color: purple
+inputs:
+  version:
+    description: The carbium version to install, for example 0.1.0, or latest for the latest release on npm
+    default: latest
+outputs:
+  version:
+    description: The carbium version installed
+    value: ${{ steps.install.outputs.version || steps.install-windows.outputs.version }}
+  path:
+    description: Full path of the carbium binary
+    value: ${{ steps.install.outputs.path || steps.install-windows.outputs.path }}
+runs:
+  using: composite
+  steps:
+    # sh, not bash, so it also runs in a job container that has no bash (Alpine); Windows runners take Git's bash
+    - id: install
+      if: runner.os != 'Windows'
+      shell: sh
+      env:
+        SETUP_CARBIUM_VERSION: ${{ inputs.version }}
+      run: sh "$GITHUB_ACTION_PATH/setup.sh"
+    - id: install-windows
+      if: runner.os == 'Windows'
+      shell: bash
+      env:
+        SETUP_CARBIUM_VERSION: ${{ inputs.version }}
+      run: sh "$GITHUB_ACTION_PATH/setup.sh"

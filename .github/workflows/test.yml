@@ -1,0 +1,72 @@
+name: test
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  action:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.os == 'ubuntu-latest'
+        run: shellcheck -s sh setup.sh
+      - if: matrix.os == 'ubuntu-latest'
+        name: a version holding control bytes is refused, and the refusal prints none of them
+        run: |
+          if out=$(SETUP_CARBIUM_VERSION="$(printf '1\033[31m\007')" RUNNER_TOOL_CACHE="$RUNNER_TEMP/c" GITHUB_PATH=/dev/null GITHUB_OUTPUT=/dev/null sh setup.sh 2>&1); then echo "it accepted the version"; exit 1; fi
+          if printf '%s\n' "$out" | LC_ALL=C grep -q '[^ -~]'; then echo "the refusal holds a control byte"; exit 1; fi
+          printf '%s\n' "$out" | grep -qF "not a version: '1?[31m?'"
+      - id: latest
+        uses: ./
+      - id: pinned
+        name: a pinned version takes the tool cache
+        uses: ./
+        with:
+          version: v${{ steps.latest.outputs.version }}
+      - shell: bash
+        env:
+          WANT: ${{ steps.latest.outputs.version }}
+          SAME: ${{ steps.latest.outputs.path == steps.pinned.outputs.path }}
+        run: test "$(carbium --version)" = "$WANT" && test "$SAME" = true
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WANT: ${{ steps.latest.outputs.version }}
+        run: if ((carbium --version) -ne $env:WANT) { exit 1 }
+  public:
+    # The action as users call it, by its public ref: on the push of the tag v1 (the first one comes with v1.0.0, and v1
+    # moves with every 1.x release) and by hand.
+    if: github.ref == 'refs/tags/v1' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - id: carbium
+        uses: carbium-sh/setup-carbium@v1
+      - shell: bash
+        env:
+          WANT: ${{ steps.carbium.outputs.version }}
+        run: test -n "$WANT" && test "$(carbium --version)" = "$WANT"
+  alpine:
+    runs-on: ubuntu-latest
+    container: alpine:3
+    timeout-minutes: 10
+    steps:
+      - run: apk add --no-cache curl libstdc++ libgcc
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: carbium
+        uses: ./
+      - env:
+          WANT: ${{ steps.carbium.outputs.version }}
+        run: test "$(carbium --version)" = "$WANT"
